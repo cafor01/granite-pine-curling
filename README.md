@@ -1,5 +1,9 @@
 # Granite & Pine: Curling
 
+[![make.fun · best-curling-game-20261228-2125](https://make.fun/badge/best-curling-game-20261228-2125.svg)](https://make.fun/bounty/best-curling-game-20261228-2125?utm_source=github&utm_medium=readme&utm_campaign=best-curling-game-20261228-2125)
+[![rank](https://make.fun/badge/best-curling-game-20261228-2125/cafor01/granite-pine-curling/rank.svg)](https://make.fun/bounty/best-curling-game-20261228-2125/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-curling-game-20261228-2125)
+[![reward](https://make.fun/badge/best-curling-game-20261228-2125/cafor01/granite-pine-curling/reward.svg)](https://make.fun/bounty/best-curling-game-20261228-2125?utm_source=github&utm_medium=readme&utm_campaign=best-curling-game-20261228-2125)
+
 An original, single-player top-down curling game for the desktop browser. Two fictional clubs —
 **Granite** (teal handles) and **Pine** (amber handles) — meet on a pebbled sheet for 4, 6 or 10
 ends (plus extra ends when tied). You throw for your chosen club against an AI skip at Club,
