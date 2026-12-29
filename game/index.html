@@ -839,6 +839,16 @@ function updateSliding(dt) {
     fadeTrail(dt, 1.5);
   }
 }
+// Shared reset for every transient per-shot flag. Called when a delivery finishes (endShot), when
+// a free guard zone violation wipes the shot (guardViolation), and at the top of beginNextThrow, so
+// a turn always starts clean: stale sweep trails/timers and charge state never leak across shots.
+function clearShotState() {
+  G.delivered = null; G.shot = null; G.aiPlan = null;
+  G.sweepLevel = 0; G.sweepHeld = false;
+  G.trail.length = 0; G.trailAcc = 0; G.trailClock = 0;
+  G.previewPath = null; G.previewInfo = null;
+  G.charging = false; G.chargeSource = null; G.chargeDir = 1;
+}
 function endShot() {
   const shot = G.shot;
   if (!shot) return;
@@ -851,19 +861,16 @@ function endShot() {
     sound('hog');
     spawnBurst(stone.x, Math.min(stone.y, SHEET.hogFarY), 8, 0.5, '#dff6ff');
   }
-  G.delivered = null; G.shot = null; G.aiPlan = null;
-  G.sweepLevel = 0; G.sweepHeld = false; G.trail.length = 0; G.trailAcc = 0; G.previewPath = null; G.previewInfo = null;
+  clearShotState();
   if (G.throwCount >= 16) { completeEnd(); return; }
   beginNextThrow();
 }
 function beginNextThrow() {
-  G.delivered = null; G.shot = null; G.aiPlan = null;
+  clearShotState();
   G.currentTeam = throwTeamFor(G.throwCount);
   G.phase = 'AIMING';
-  G.charging = false; G.chargeSource = null; G.sweepLevel = 0; G.sweepHeld = false; G.sweepAcc = 0; G.trailAcc = 0;
   G.aiTimer = 0; G.turnDelay = G.currentTeam === G.aiTeam ? 0.55 : 0;
   G.power = G.currentTeam === G.playerTeam ? G.lastPower : 0;
-  G.previewPath = null; G.previewInfo = null;
   if (G.currentTeam === G.aiTeam) { G.aimAngle = 0; G.spin = 0; } else { G.spin = G.playerSpin; }
   announceTurn();
 }
@@ -874,12 +881,14 @@ function guardViolation() {
   for (const e of shot.snapshot) { e.stone.x = e.x; e.stone.y = e.y; e.stone.vx = 0; e.stone.vy = 0; e.stone.angle = e.angle; e.stone.moving = false; }
   G.stones = shot.snapshot.map((e) => e.stone);
   spawnBurst(clamp(shot.stone.x, 290, 632), clamp(shot.stone.y, 50, 760), 14, 0.9, '#ffd98b');
-  G.delivered = null; G.shot = null; G.aiPlan = null; G.sweepLevel = 0; G.sweepHeld = false;
-  G.trail.length = 0; G.previewPath = null; G.previewInfo = null;
+  clearShotState();
   if (G.particles.length > 30) G.particles = G.particles.slice(-30);
   addToast('Guard protected — stone restored', 'gold', 3.2);
   sound('guard');
   if (G.mode !== 'scene') announce('Free guard zone: the guard is restored and the delivered stone is removed.');
+  // Protection normally ends by the fifth delivery, so throwCount is below 16 here; should a
+  // violation ever occur on the last stone of an end, finish the end exactly as endShot() would.
+  if (G.throwCount >= 16) { completeEnd(); return; }
   beginNextThrow();
 }
 function completeEnd() {
