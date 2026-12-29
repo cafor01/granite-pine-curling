@@ -90,6 +90,8 @@ const DIFFICULTY = [
   { key: 'world', name: 'WORLD', title: 'World', blurb: 'Ruthless precision, rarely misses', angleSigma: 0.0065, powerSigma: 1.5, planJitter: 4.5, aimTime: 0.72, chargeTime: 0.5 },
 ];
 const ENDS_OPTIONS = [4, 6, 10];
+const FGZ_SHOTS = 5;          // five-rock rule: the first five delivered stones of an end are protected
+const SCORE_TIE_EPS = 0.5;    // stones within this many px of the opponent's closest do not count
 
 // Panel card rectangles (x is the shared inner left edge of the right-hand panel).
 const CARD = { x: 938, y: {
@@ -411,21 +413,30 @@ function onCollision(a, b, impact) {
    4. RULES HELPERS: SCORING, FREE GUARD ZONE, HOG LINE, HAMMER
    ========================================================================== */
 function stoneDist(s) { return Math.hypot(s.x - SHEET.cx, s.y - SHEET.teeY); }
-function inHouse(s) { return stoneDist(s) <= SHEET.houseR; }
+// SHEET.houseR is the visual outer (12-foot) ring radius. A stone counts as in the house when it
+// lies within or touches that ring, i.e. its centre is no farther than houseR + STONE_R (114 px).
+function housePoint(x, y) { return Math.hypot(x - SHEET.cx, y - SHEET.teeY) <= SHEET.houseR + STONE_R; }
+function inHouse(s) { return housePoint(s.x, s.y); }
+// Free guard zone: between the tee line and the far hog line and outside the house (by the same
+// touching definition used for scoring).
 function inFGZ(s) {
-  return s.y > SHEET.teeY && s.y < SHEET.hogFarY && stoneDist(s) > SHEET.houseR;
+  return s.y > SHEET.teeY && s.y < SHEET.hogFarY && !inHouse(s);
 }
-// Closest team inside the house scores one point per stone closer than the opponent's closest.
+// Closest team in the house scores one point per stone closer than the opponent's closest stone.
+// Ordering is deterministic (distance, then team, then id) and opposing stones within
+// SCORE_TIE_EPS of the closest are treated as tied, so no stone of a tied pair counts.
 function scoreStones(stones) {
-  const ranked = stones.filter(inHouse).sort((a, b) => stoneDist(a) - stoneDist(b));
-  if (ranked.length === 0) return { team: -1, points: 0, scoring: [], ranked };
-  const team = ranked[0].team;
-  const scoring = [];
-  for (const s of ranked) {
-    if (s.team !== team) break;
-    scoring.push(s);
-  }
-  return { team, points: scoring.length, scoring, ranked };
+  const ranked = stones.filter(inHouse)
+    .map((s) => ({ s, d: stoneDist(s) }))
+    .sort((a, b) => (Math.abs(a.d - b.d) > 1e-9 ? a.d - b.d : (a.s.team - b.s.team) || (a.s.id - b.s.id)));
+  const ordered = ranked.map((r) => r.s);
+  if (ranked.length === 0) return { team: -1, points: 0, scoring: [], ranked: ordered };
+  const team = ranked[0].s.team;
+  const oppBest = ranked.find((r) => r.s.team !== team);
+  const limit = oppBest ? oppBest.d : Infinity;
+  const scoring = ranked.filter((r) => r.s.team === team && r.d < limit - SCORE_TIE_EPS).map((r) => r.s);
+  if (scoring.length === 0) return { team: -1, points: 0, scoring: [], ranked: ordered };
+  return { team, points: scoring.length, scoring, ranked: ordered };
 }
 // Lying preview while a shot is in motion: the delivered stone only counts once it rests.
 function liveScore(stones) {
@@ -437,7 +448,7 @@ function liveScore(stones) {
 function endColumnLabels() {
   const labels = [];
   for (let i = 0; i < G.scheduledEnds; i++) labels.push(String(i + 1));
-  for (let i = 0; i < G.extraEnds; i++) labels.push(i === 0 ? 'X' : `X${i + 1}`);
+  for (let i = 0; i < G.extraEnds; i++) labels.push(`X${i + 1}`);
   return labels;
 }
 // Throw order: team without hammer throws first, alternating; hammer throws last (t = 15).
@@ -510,7 +521,7 @@ function planShotAI(kind, target, hitSpeed) {
   return best || { score: 0, angle: 0, power: 55, spin: 1, endX: SHEET.cx, endY: SHEET.teeY, kind };
 }
 function isProtectedNow(s) {
-  return G.throwCount < 4 && inFGZ(s);
+  return G.throwCount < FGZ_SHOTS && inFGZ(s);
 }
 // Decide the AI's shot from the scoreboard situation, then add difficulty-scaled execution error.
 function aiMakePlan() {
@@ -523,6 +534,8 @@ function aiMakePlan() {
   const throwsByMe = deliveredCount(my, G.throwCount);
   const jit = diff.planJitter;
   let kind, target, hitSpeed = 0, label;
+  // The AI is lying only when its closest house stone is closer than the opponent's closest.
+  const aiLying = myShot !== null && (oppShot === null || stoneDist(myShot) < stoneDist(oppShot));
   if (!oppShot && !myShot) {
     // House is empty: guards with the first stone when throwing first, otherwise draw.
     if (throwsByMe === 0 && G.hammerTeam !== my) {
@@ -532,7 +545,7 @@ function aiMakePlan() {
     } else {
       kind = 'draw'; target = pickDrawTarget(jit); label = 'Draw to the button';
     }
-  } else if (myShot) {
+  } else if (aiLying) {
     // Lying: pile on another counter; take out a close unprotected opponent late.
     const closeOpp = oppShot && (stoneDist(oppShot) - stoneDist(myShot) < 26) && !isProtectedNow(oppShot);
     if (closeOpp && throwsByMe >= 6) {
@@ -541,13 +554,13 @@ function aiMakePlan() {
       kind = 'draw'; target = pickDrawTarget(jit); label = 'Draw for another';
     }
   } else {
-    // Opponent lies.
+    // Opponent lies (oppShot is non-null here: myShot is either absent or farther than oppShot).
     if (isProtectedNow(oppShot)) {
       kind = 'draw'; target = pickDrawTarget(jit); label = 'Draw around the guard';
     } else if (throwsByMe === 7 || stoneDist(oppShot) < 46 || throwsByMe >= 5) {
       kind = 'takeout'; target = { x: oppShot.x, y: oppShot.y };
       hitSpeed = stoneDist(oppShot) < 44 ? 160 : 175; label = 'Takeout';
-    } else if (G.throwCount < 4 && rnd() < 0.5) {
+    } else if (G.throwCount < FGZ_SHOTS && rnd() < 0.5) {
       kind = 'draw'; target = pickDrawTarget(jit); label = 'Draw to the button';
     } else {
       kind = 'takeout'; target = { x: oppShot.x, y: oppShot.y }; hitSpeed = 170; label = 'Takeout';
@@ -751,7 +764,7 @@ function computePreviewPath() {
   G.previewInfo = {
     x: end.x, y: end.y, out: sim.out,
     hog: !sim.out && sim.y >= SHEET.hogFarY - STONE_R,
-    inHouse: !sim.out && Math.hypot(end.x - SHEET.cx, end.y - SHEET.teeY) <= SHEET.houseR + 2,
+    inHouse: !sim.out && housePoint(end.x, end.y),
   };
 }
 function updatePreviewPath() {
@@ -768,9 +781,9 @@ function releaseCurrentShot() {
   const throwIndex = G.throwCount;
   G.throwCount += 1;
   G.stones.push(s);
-  // Free guard zone protection applies to the first four delivered stones of the end.
+  // Five-rock free guard zone: protection applies to the first five delivered stones of the end.
   const protectedIds = [];
-  if (throwIndex < 4) {
+  if (throwIndex < FGZ_SHOTS) {
     for (const e of snapshot) if (inFGZ(e.stone)) protectedIds.push(e.stone.id);
   }
   G.shot = {
@@ -1961,7 +1974,7 @@ function drawPanel(ctx) {
   drawEndCard(ctx); drawHammerCard(ctx); drawScoreCard(ctx); drawStonesCard(ctx);
   drawTurnBanner(ctx); drawMetersCard(ctx); drawControlsCard(ctx);
   drawButtons(ctx);
-  txt(ctx, 'First 4 stones: free guard zone protected', PANEL.x + PANEL.w / 2, 779, 8.8, 600, 'rgba(190,226,232,0.5)', 'center', 1);
+  txt(ctx, `First ${FGZ_SHOTS} stones: free guard zone protected`, PANEL.x + PANEL.w / 2, 779, 8.8, 600, 'rgba(190,226,232,0.5)', 'center', 1);
 }
 function drawPanelSetup(ctx) {
   drawPanelBg(ctx);
@@ -1971,9 +1984,9 @@ function drawPanelSetup(ctx) {
   txt(ctx, 'CLUB RULES', CARD.x + 12, 94, 9.2, 700, COL.ink3, 'left', 2);
   const rules = [
     '8 stones a side, alternating. The team without the hammer throws first; the hammer throws last.',
-    'First 4 stones: an opponent stone in the free guard zone (between hog line and tee, outside the house) cannot be removed.',
+    `First ${FGZ_SHOTS} stones: an opponent stone in the free guard zone (between hog line and tee, not touching the house) cannot be removed.`,
     'A delivered stone short of the full far hog line without a hit is removed.',
-    'Only stones inside the 12-foot house score: the closest team counts one point per stone closer than the opponent\'s best.',
+    'Only stones inside or touching the 12-foot house score: the closest team counts one point per stone closer than the opponent\'s best.',
     'The scoring team loses the hammer; a blank end keeps it. A tie after regulation goes to extra ends.',
   ];
   let ry = 116;
@@ -1987,7 +2000,7 @@ function drawPanelSetup(ctx) {
   drawSheetMap(ctx, CARD.x, 332, CARD.w, 254);
   drawControlsCard(ctx);
   drawButtons(ctx);
-  txt(ctx, 'First 4 stones: free guard zone protected', PANEL.x + PANEL.w / 2, 779, 8.8, 600, 'rgba(190,226,232,0.5)', 'center', 1);
+  txt(ctx, `First ${FGZ_SHOTS} stones: free guard zone protected`, PANEL.x + PANEL.w / 2, 779, 8.8, 600, 'rgba(190,226,232,0.5)', 'center', 1);
 }
 // Mini sheet diagram for the setup panel: house, guard zone, hog lines and hack called out.
 function drawSheetMap(ctx, x, y, w, h) {
@@ -2025,7 +2038,7 @@ function drawSheetMap(ctx, x, y, w, h) {
 }
 function nextEndLabel(ov) {
   if (ov.matchOver) return '';
-  if (ov.needsExtra) return G.extraEnds === 0 ? 'X' : `X${G.extraEnds + 1}`;
+  if (ov.needsExtra) return `X${G.extraEnds + 1}`;
   const labels = endColumnLabels();
   return labels[ov.endIndex + 1] || String(ov.endIndex + 2);
 }
@@ -2203,10 +2216,10 @@ function drawHelpOverlay(ctx) {
   txt(ctx, 'RULES', rx, y + 128, 9.6, 700, COL.ink3, 'left', 2.2);
   const rules = [
     'Two teams, Granite and Pine, throw 8 stones each, alternating. The team without the hammer throws first; the hammer throws the last stone of the end.',
-    'Free guard zone: on the first 4 delivered stones of an end, an opponent stone between the hog line and the tee line and outside the house cannot be removed. If it is knocked out, it is restored and the delivered stone is removed.',
+    `Free guard zone: on the first ${FGZ_SHOTS} delivered stones of an end, an opponent stone between the hog line and the tee line and not touching the house cannot be removed. If it is knocked out, it is restored and the delivered stone is removed.`,
     'Hog line: a delivered stone that stops short of fully crossing the far hog line without hitting another stone is removed.',
     'Stones whose centre crosses a side line or the back line are out of play.',
-    'Scoring: only stones inside the 12-foot house count. The team with the closest stone scores one point for each of its stones closer than the opponent\'s closest.',
+    'Scoring: only stones inside or touching the 12-foot house count. The team with the closest stone scores one point for each of its stones closer than the opponent\'s closest; stones tied within half a pixel do not count.',
     'The scoring team loses the hammer for the next end; a blank end keeps it. If the match is tied after the scheduled ends, extra ends are played until a winner is found.',
   ];
   let ry = y + 152;

@@ -47,28 +47,33 @@ after the first interaction; no audio files are used.
 
 - **Teams and ends.** Each end is 8 stones per team, thrown alternately. The team without the
   hammer throws first; the hammer throws last (stone 16). Ends are numbered 1..N with extra ends
-  labelled X, X2, ...
+  labelled X1, X2, ...
 - **Hammer.** The scoring team loses the hammer for the next end (so if the non-hammer team steals,
   the hammer stays where it was). A blank end keeps the hammer. The panel's HAMMER card always
   shows the team that throws last, with a hammer icon; after an end it already shows the next end's
   hammer.
-- **Free guard zone.** On the first 4 delivered stones of an end, an opponent stone in the free
-  guard zone (between the tee line and the far hog line, outside the 12-foot house) cannot be
-  removed. If a delivery knocks such a guard out of play, the sheet is restored to its pre-shot
-  state, the delivered stone is removed, and the toast "Guard protected — stone restored" appears.
-  From the fifth delivery on, guards are not protected.
+- **Free guard zone (five-rock rule).** On the first 5 delivered stones of an end, an opponent
+  stone in the free guard zone (between the tee line and the far hog line, and outside the house
+  under the same touching definition used for scoring) cannot be removed. If a delivery knocks
+  such a guard out of play, the sheet is restored to its pre-shot state, the delivered stone is
+  removed, and the toast "Guard protected — stone restored" appears. From the sixth delivery on,
+  guards are not protected.
 - **Hog line.** A delivered stone that stops short of fully crossing the far hog line (its centre
   is not past the line by one stone radius) without having hit another stone is hogged and removed
   ("Hogged — removed"). A stone that hit another stone is not hogged.
 - **Out of play.** A stone is out once its centre crosses a side line or the back line. The panel's
   lying preview and the final score only count stones in play.
-- **Scoring.** Only stones whose centre is inside the 12-foot house count. The team with the
-  closest stone to the button scores one point for each of its stones that is closer than the
-  opponent's closest stone. A blank end scores nothing.
+- **Scoring.** `SHEET.houseR` (94 px) is the visual outer 12-foot ring radius; a stone counts as
+  in the house when it lies within or touches that ring, i.e. its centre is at most
+  `houseR + STONE_R` (114 px) from the button. The team with the closest stone to the button
+  scores one point for each of its stones that is closer than the opponent's closest stone.
+  Ordering is deterministic (distance, then team, then stone id) and opposing stones within
+  0.5 px of the opponent's closest distance do not count, so a tied closest pair scores nothing
+  (blank end) and the free guard zone uses the same "not in the house" boundary.
 - **End card.** After stone 16 the end-complete card shows the result, lists the scoring stones
-  with their distances, explains the hammer change ("Hammer moves to X for End N" or "Blank end —
-  hammer stays with X") and advances to the next end or the final result. On the sheet the scoring
-  stones are re-lit, ringed and numbered in order.
+  with their distances, explains the hammer change ("Hammer moves to Pine for End 9" or "Blank
+  end — hammer stays with Granite") and advances to the next end or the final result. On the sheet
+  the scoring stones are re-lit, ringed and numbered in order.
 - **Match end.** After the scheduled ends, a winner banner shows the final score. If the totals are
   tied, an extra end is played; extra ends repeat until the tie is broken. Rematch or change setup
   from the banner.
@@ -95,9 +100,11 @@ after the first interaction; no audio files are used.
 ## AI skip
 
 - Shot choice reads the house: with the house empty, the non-hammer AI opens with a centre guard
-  and otherwise draws to the button; when lying it draws for another counter (taking out a close,
-  unprotected opponent late); when trailing it takes out the shot stone, or draws around a protected
-  guard. The target point is chosen near the button with clearance from existing stones.
+  and otherwise draws to the button. The AI is lying only when its closest house stone is closer
+  than the opponent's closest: then it draws for another counter (taking out a close, unprotected
+  opponent late). When the opponent's closest stone is closer, it takes out that shot stone, or
+  draws around a protected guard. The target point is chosen near the button with clearance from
+  existing stones.
 - A brute-force search over aim angle, power and spin finds the delivery that stops on the target
   (draw/guard) or passes through the opponent stone at the desired impact speed (takeout). Takeout
   weight, control weight and draw weight therefore follow from the shot selected.
