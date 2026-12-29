@@ -1,0 +1,6 @@
+[
+  { "name": "1-cover.jpg", "query": "?scene=1" },
+  { "name": "2-aim.jpg", "query": "?scene=2" },
+  { "name": "3-house.jpg", "query": "?scene=3" },
+  { "name": "4-scoring.jpg", "query": "?scene=4" }
+]
